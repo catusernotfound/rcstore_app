@@ -65,3 +65,13 @@ Open `/admin` → **Store settings**. Everything below changes the live website 
 | Announcement bar (optional) | Thin bar across the top of every page; clear it to remove |
 
 Until the owner changes something, the site shows the original text. `VITE_WHATSAPP_NUMBER` in `.env` still works as a fallback if no number has been saved.
+
+## Phase 3 — Deploying from GitHub
+
+1. Push this folder to a **private** GitHub repository (`.env` is git-ignored, so your keys are not uploaded).
+2. **Cloudflare** (free, allows commercial sites): dashboard → *Create app* → import from GitHub → pick the repo. Build command `npm run build`. Deploy command `npx wrangler deploy` (the default). `wrangler.jsonc` in this repo already tells Cloudflare to serve `dist/` and to send unknown paths like `/admin` to the app.
+3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as **build** variables (the site reads them while it is built, so redeploy after changing them).
+4. Every `git push` redeploys automatically. Store content (products, stock, banners, settings) lives in Supabase, so the owner never needs GitHub or Cloudflare — only code changes need a push.
+5. The owner's dashboard is at `https://<your-site>/admin`.
+
+`vercel.json` is included for Vercel hosting. Vercel's free Hobby plan is restricted to non-commercial use, so a paid shop site there needs Vercel Pro. `public/_headers` (Cloudflare/Netlify) and `vercel.json` both tell search engines not to index `/admin`.
