@@ -13,6 +13,7 @@ import {
 import type { Banner, Category, Enquiry, Product, ProductInput, StoreSettings } from './types'
 import { Logo, errMsg, money, whatsappDigits } from './shared'
 import { useSettings } from './settings'
+import { usePageMeta } from './meta'
 
 const MAX_PHOTOS = 8
 const LOW_STOCK = 3
@@ -22,6 +23,49 @@ const baseSlug = (text: string) =>
 const randomBit = () => Math.random().toString(36).slice(2, 6)
 const isUniqueViolation = (caught: unknown) =>
   Boolean(caught && typeof caught === 'object' && (caught as { code?: string }).code === '23505')
+
+const DAY = 24 * 60 * 60 * 1000
+const UI_KEY = 'rc-admin-ui'
+type AdminTab = 'products' | 'categories' | 'banners' | 'settings' | 'enquiries'
+type PendingEditor = { mode: 'new' | 'edit' | 'copy'; id?: string } | null
+
+function readJson<T>(key: string): (T & { ts: number }) | null {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as T & { ts: number }
+    if (!parsed || typeof parsed.ts !== 'number' || Date.now() - parsed.ts > DAY) { localStorage.removeItem(key); return null }
+    return parsed
+  } catch { return null }
+}
+const writeJson = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify({ ts: Date.now(), ...(value as object) })) } catch { /* storage full or blocked */ } }
+const removeKey = (key: string) => { try { localStorage.removeItem(key) } catch { /* ignore */ } }
+
+/** Keeps the same session object when only the token was refreshed, so the dashboard does not reload. */
+const keepSession = (previous: Session | null, next: Session) => (previous && previous.user.id === next.user.id ? previous : next)
+
+type Fields = {
+  name: string; category: string; description: string; price: string; compareAt: string; sizes: string; colors: string
+  stock: string; active: boolean; isNew: boolean; featured: boolean; images: string[]
+}
+
+function baseFields(product: Product | null, template: Product | null, categoryNames: string[]): Fields {
+  const source = product ?? template
+  return {
+    name: product ? product.name : template ? `${template.name} (copy)` : '',
+    category: source?.category || categoryNames[0] || '',
+    description: source?.description || '',
+    price: source ? String(source.price) : '',
+    compareAt: source?.compare_at_price ? String(source.compare_at_price) : '',
+    sizes: source?.sizes.join(', ') || '',
+    colors: source?.colors.join(', ') || '',
+    stock: String(source?.stock ?? 0),
+    active: source?.is_active ?? true,
+    isNew: source?.is_new ?? true,
+    featured: source?.is_featured ?? false,
+    images: source?.images || [],
+  }
+}
 
 function StockStepper({ value, onChange }: { value: number; onChange: (next: number) => void }) {
   const [draft, setDraft] = useState(String(value))
@@ -50,6 +94,7 @@ function StockStepper({ value, onChange }: { value: number; onChange: (next: num
 }
 
 export default function Admin() {
+  usePageMeta('Store dashboard — RC STORE')
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(Boolean(supabase))
   const [email, setEmail] = useState('')
@@ -57,7 +102,10 @@ export default function Admin() {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [tab, setTab] = useState<'products' | 'categories' | 'banners' | 'settings' | 'enquiries'>('products')
+  const [remembered] = useState(() => readJson<{ tab?: AdminTab; editor?: PendingEditor }>(UI_KEY))
+  const pendingEditor = useRef<PendingEditor>(remembered?.editor ?? null)
+  const hasLoaded = useRef(false)
+  const [tab, setTab] = useState<AdminTab>(remembered?.tab && ['products', 'categories', 'banners', 'settings', 'enquiries'].includes(remembered.tab) ? remembered.tab : 'products')
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [categoriesMissing, setCategoriesMissing] = useState(false)
@@ -77,21 +125,22 @@ export default function Admin() {
     client.auth.getSession().then(({ data, error: sessionError }) => {
       if (sessionError) setError(sessionError.message)
       const current = data.session
-      if (current && current.user.app_metadata.role === 'admin') setSession(current)
+      if (current && current.user.app_metadata.role === 'admin') setSession((previous) => keepSession(previous, current))
       else if (current) { void client.auth.signOut(); setError('This account does not have administrator access.') }
       setAuthLoading(false)
     })
     const { data: listener } = client.auth.onAuthStateChange((_event, current) => {
-      if (current?.user.app_metadata.role === 'admin') setSession(current)
+      if (current?.user.app_metadata.role === 'admin') setSession((previous) => keepSession(previous, current))
       else setSession(null)
     })
     return () => listener.subscription.unsubscribe()
   }, [])
 
+  const userId = session?.user.id
   useEffect(() => {
-    if (!session || !supabase) return
+    if (!userId || !supabase) { hasLoaded.current = false; return }
     let cancelled = false
-    setLoadingData(true)
+    if (!hasLoaded.current) setLoadingData(true)
     Promise.all([
       supabase.from('products').select('*').order('created_at', { ascending: false }),
       supabase.from('categories').select('*').order('sort_order').order('name'),
@@ -108,9 +157,25 @@ export default function Admin() {
       }
       if (categoryResult.error) { setCategoriesMissing(true); setCategories([]) }
       else { setCategoriesMissing(false); setCategories(categoryResult.data as Category[]) }
-    }).finally(() => { if (!cancelled) setLoadingData(false) })
+      // Reopen the form the owner was in if the browser unloaded the page (for example while using the camera).
+      const pending = pendingEditor.current
+      pendingEditor.current = null
+      if (pending && !productResult.error) {
+        const list = productResult.data as Product[]
+        if (pending.mode === 'new') openEditor({})
+        else {
+          const found = list.find((item) => item.id === pending.id)
+          if (found) openEditor(pending.mode === 'edit' ? { editing: found } : { template: found })
+        }
+      }
+    }).finally(() => { if (!cancelled) { hasLoaded.current = true; setLoadingData(false) } })
     return () => { cancelled = true }
-  }, [session])
+  }, [userId])
+
+  useEffect(() => {
+    const editor: PendingEditor = formOpen ? (editing ? { mode: 'edit', id: editing.id } : template ? { mode: 'copy', id: template.id } : { mode: 'new' }) : null
+    writeJson(UI_KEY, { tab, editor })
+  }, [tab, formOpen, editing, template])
 
   useEffect(() => {
     if (!notice) return
@@ -144,7 +209,7 @@ export default function Admin() {
     if (!supabase) return
     const { error: signOutError } = await supabase.auth.signOut()
     if (signOutError) setError(signOutError.message)
-    else setSession(null)
+    else { setSession(null); removeKey(UI_KEY); pendingEditor.current = null; setFormOpen(false) }
   }
 
   async function patchProduct(item: Product, patch: Partial<ProductInput>, message?: string) {
@@ -303,23 +368,50 @@ function ProductEditor({ product, template, categoryNames, onClose, onSaved, onE
   onSaved: (product: Product) => void
   onError: (message: string) => void
 }) {
-  const source = product ?? template
   const formRef = useRef<HTMLFormElement>(null)
-  const [name, setName] = useState(product ? product.name : template ? `${template.name} (copy)` : '')
-  const [category, setCategory] = useState(source?.category || categoryNames[0] || '')
-  const [description, setDescription] = useState(source?.description || '')
-  const [price, setPrice] = useState(source ? String(source.price) : '')
-  const [compareAt, setCompareAt] = useState(source?.compare_at_price ? String(source.compare_at_price) : '')
-  const [sizes, setSizes] = useState(source?.sizes.join(', ') || '')
-  const [colors, setColors] = useState(source?.colors.join(', ') || '')
-  const [stock, setStock] = useState(String(source?.stock ?? 0))
-  const [active, setActive] = useState(source?.is_active ?? true)
-  const [isNew, setIsNew] = useState(source?.is_new ?? true)
-  const [featured, setFeatured] = useState(source?.is_featured ?? false)
-  const [images, setImages] = useState<string[]>(source?.images || [])
+  const draftKey = `rc-draft:${product ? `edit-${product.id}` : template ? `copy-${template.id}` : 'new'}`
+  const [base] = useState(() => baseFields(product, template, categoryNames))
+  const [restored, setRestored] = useState(() => readJson<{ fields: Fields }>(draftKey)?.fields ?? null)
+  const start = restored ?? base
+  const [name, setName] = useState(start.name)
+  const [category, setCategory] = useState(start.category)
+  const [description, setDescription] = useState(start.description)
+  const [price, setPrice] = useState(start.price)
+  const [compareAt, setCompareAt] = useState(start.compareAt)
+  const [sizes, setSizes] = useState(start.sizes)
+  const [colors, setColors] = useState(start.colors)
+  const [stock, setStock] = useState(start.stock)
+  const [active, setActive] = useState(start.active)
+  const [isNew, setIsNew] = useState(start.isNew)
+  const [featured, setFeatured] = useState(start.featured)
+  const [images, setImages] = useState<string[]>(start.images)
   const [progress, setProgress] = useState('')
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
+
+  // Save a draft as the owner types, so switching apps, a phone call or the camera never loses the form.
+  const snapshot = JSON.stringify({ name, category, description, price, compareAt, sizes, colors, stock, active, isNew, featured, images })
+  const dirty = snapshot !== JSON.stringify(base)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (dirty) writeJson(draftKey, { fields: JSON.parse(snapshot) })
+      else removeKey(draftKey)
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [snapshot, dirty, draftKey])
+
+  function startOver() {
+    removeKey(draftKey)
+    setName(base.name); setCategory(base.category); setDescription(base.description); setPrice(base.price); setCompareAt(base.compareAt)
+    setSizes(base.sizes); setColors(base.colors); setStock(base.stock); setActive(base.active); setIsNew(base.isNew)
+    setFeatured(base.featured); setImages(base.images); setRestored(null)
+  }
+
+  function requestClose() {
+    if (dirty && !window.confirm('Close without saving? Your changes on this form will be lost.')) return
+    removeKey(draftKey)
+    onClose()
+  }
 
   // On a phone the editor can open far above the thumb: bring it into view.
   useEffect(() => { formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [])
@@ -375,18 +467,22 @@ function ProductEditor({ product, template, categoryNames, onClose, onSaved, onE
     }
     setSaving(true)
     try {
-      try { onSaved(await saveProduct(payload, product?.id)) }
+      let saved: Product
+      try { saved = await saveProduct(payload, product?.id) }
       catch (caught) {
-        if (!product && isUniqueViolation(caught)) onSaved(await saveProduct({ ...payload, slug: `${slug}-${randomBit()}` }))
+        if (!product && isUniqueViolation(caught)) saved = await saveProduct({ ...payload, slug: `${slug}-${randomBit()}` })
         else throw caught
       }
+      removeKey(draftKey)
+      onSaved(saved)
     } catch (caught) { onError(errMsg(caught, 'Could not save this piece.')) }
     finally { setSaving(false) }
   }
 
   return (
     <form className="product-editor" onSubmit={submit} ref={formRef}>
-      <div className="editor-head"><h3>{product ? 'Edit piece' : template ? 'Copy of a piece' : 'Add a piece'}</h3><button type="button" className="icon-button" onClick={onClose} aria-label="Close editor"><X size={20} /></button></div>
+      <div className="editor-head"><h3>{product ? 'Edit piece' : template ? 'Copy of a piece' : 'Add a piece'}</h3><button type="button" className="icon-button" onClick={requestClose} aria-label="Close editor"><X size={20} /></button></div>
+      {restored && <p className="draft-note">We kept your unsaved changes. <button type="button" onClick={startOver}>Start over</button></p>}
       <div className="editor-fields">
         <label>Product name<input required value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label>Category
@@ -420,7 +516,7 @@ function ProductEditor({ product, template, categoryNames, onClose, onSaved, onE
         <label className="checkbox-field"><input type="checkbox" checked={isNew} onChange={(event) => setIsNew(event.target.checked)} /> Show in "New arrivals"</label>
         <label className="checkbox-field"><input type="checkbox" checked={featured} onChange={(event) => setFeatured(event.target.checked)} /> Featured (listed first)</label>
       </div>
-      <div className="editor-actions"><button type="button" className="text-button" onClick={onClose}>Cancel</button><button className="button button-dark" type="submit" disabled={saving || uploading}>{saving ? 'Saving…' : 'Save piece'} <Check size={15} /></button></div>
+      <div className="editor-actions"><button type="button" className="text-button" onClick={requestClose}>Cancel</button><button className="button button-dark" type="submit" disabled={saving || uploading}>{saving ? 'Saving…' : 'Save piece'} <Check size={15} /></button></div>
     </form>
   )
 }

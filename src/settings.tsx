@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { fetchSettings, isSupabaseConfigured, saveSettings } from './supabase'
+import { fetchSettings, isSupabaseConfigured } from './publicApi'
 import type { StoreSettings } from './types'
 
 /** What the site shows until the owner changes something (identical to the original hardcoded text). */
@@ -54,6 +54,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const save = useCallback(async (next: StoreSettings) => {
+    const { saveSettings } = await import('./supabase') // admin-only code: loaded on demand
     await saveSettings(next)
     setSettings(merge(next))
     setStatus('ready')

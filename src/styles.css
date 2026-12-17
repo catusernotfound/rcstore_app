@@ -609,3 +609,105 @@ a.icon-action { width: fit-content; text-decoration: none; margin-top: 4px; }
 @media (max-width: 760px) {
   .announce-bar { font-size: 11px; padding: 9px 14px; }
 }
+
+.draft-note { margin: 0 0 16px; padding: 11px 14px; background: #f1e5cc; color: #6d5a38; font-size: 13px; line-height: 1.5; }
+.draft-note button { margin-left: 6px; border: 0; background: none; padding: 0; color: #171714; font-weight: 700; text-decoration: underline; font-size: 13px; }
+
+/* ===================================================================
+   Phase 4 — motion & polish
+   =================================================================== */
+:root { --ease: cubic-bezier(.2, .7, .2, 1); }
+@keyframes rise { from { opacity: 0; transform: translate3d(0, 26px, 0); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes grow-line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes hero-drift { from { transform: scale(1); } to { transform: scale(1.07) translate3d(-1%, -.6%, 0); } }
+@keyframes nudge-down { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(3px); } }
+@keyframes marquee { to { transform: translate3d(-50%, 0, 0); } }
+@keyframes reveal-up { from { opacity: 0; transform: translate3d(0, 30px, 0); } to { opacity: 1; transform: none; } }
+@keyframes page-in { from { opacity: 0; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: none; } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes load-bar { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(166, 128, 69, .45); } 70%, 100% { box-shadow: 0 0 0 14px rgba(166, 128, 69, 0); } }
+
+/* hero: staggered entrance + slow drift on the photo */
+.hero-image { animation: hero-arrive 1.4s var(--ease) both, hero-drift 24s ease-in-out 1.4s infinite alternate; }
+.hero-content > * { animation: rise .95s var(--ease) both; }
+.hero-content > :nth-child(1) { animation-delay: .15s; }
+.hero-content > :nth-child(2) { animation-delay: .28s; }
+.hero-content > :nth-child(3) { animation-delay: .42s; }
+.hero-content > :nth-child(4) { animation-delay: .58s; }
+.hero-content > :nth-child(5) { animation-delay: .72s; }
+.hero-kicker span { transform-origin: left; animation: grow-line 1s var(--ease) .45s both; }
+.hero-side-note { animation: fade-in 1.6s ease 1.2s both; }
+.button-outline-light svg { animation: nudge-down 2.2s ease-in-out 2s infinite; }
+
+/* scrolling ticker */
+.ticker { justify-content: flex-start; gap: 0; }
+.ticker-track { display: flex; width: max-content; animation: marquee 40s linear infinite; }
+.ticker:hover .ticker-track { animation-play-state: paused; }
+.ticker-group { display: flex; align-items: center; gap: 32px; padding-right: 32px; flex-shrink: 0; }
+
+/* scroll reveal (only active when JS is running and motion is allowed) */
+.js-rv [data-rv]:not([data-in]) { opacity: 0; }
+.js-rv [data-rv][data-in] { animation: reveal-up .9s var(--ease) backwards; }
+.js-rv [data-rv-i="1"][data-in] { animation-delay: .08s; }
+.js-rv [data-rv-i="2"][data-in] { animation-delay: .16s; }
+.js-rv [data-rv-i="3"][data-in] { animation-delay: .24s; }
+.js-rv [data-rv-i="4"][data-in] { animation-delay: .32s; }
+.js-rv [data-rv-i="5"][data-in] { animation-delay: .4s; }
+.product-card { animation: none; }
+
+/* page change + header + menu */
+.route-fade { animation: page-in .55s var(--ease) backwards; }
+.site-header { transition: box-shadow .35s ease; }
+html[data-scrolled] .site-header { box-shadow: 0 10px 32px rgba(30, 29, 25, .08); }
+.announce-bar { animation: fade-in .8s ease both; }
+.main-nav a { position: relative; }
+.main-nav a::after { content: ''; position: absolute; left: 0; right: 0; bottom: -7px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform .35s var(--ease); }
+.main-nav a:hover::after { transform: scaleX(1); }
+
+/* buttons and links */
+.button { transition: transform .25s var(--ease), box-shadow .25s ease, background-color .25s ease, color .25s ease, border-color .25s ease; }
+.button svg, .underlined-link svg { transition: transform .3s var(--ease); }
+.button:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(23, 23, 20, .16); }
+.button:hover svg, .underlined-link:hover svg { transform: translateX(4px); }
+.button:active { transform: translateY(0) scale(.98); box-shadow: none; }
+.button-disabled:hover, .button[disabled]:hover { transform: none; box-shadow: none; }
+.whatsapp-order:not(.button-disabled):not([disabled]) { animation: ring 3.4s ease-out 1.5s infinite; }
+.option-buttons button { transition: transform .2s var(--ease), background-color .2s ease, border-color .2s ease, color .2s ease; }
+.option-buttons button:active { transform: scale(.95); }
+.tile-arrow { transition: transform .45s var(--ease); }
+.editorial-tile:hover .tile-arrow { transform: translate(5px, -5px); }
+.social-tile:hover .social-play { transform: translate(-50%, -50%) scale(1.12); }
+.social-play { transition: transform .35s var(--ease); }
+.product-main-image img { animation: fade-in .55s ease both; }
+
+/* second photo on hover (mouse devices only) */
+.product-alt-image { position: absolute; inset: 0; width: 100%; opacity: 0; transition: opacity .6s ease, transform .65s var(--ease); }
+@media (hover: hover) { .product-card:hover .product-alt-image { opacity: 1; transform: scale(1.045); } }
+
+/* loading states */
+.skeleton .product-image-wrap, .sk-block { background: linear-gradient(100deg, #e8e5de 30%, #f3f1ec 50%, #e8e5de 70%); background-size: 200% 100%; animation: shimmer 1.5s linear infinite; }
+.sk-block { min-height: 520px; width: 100%; }
+.sk-line { height: 13px; margin-top: 14px; background: linear-gradient(100deg, #e8e5de 30%, #f3f1ec 50%, #e8e5de 70%); background-size: 200% 100%; animation: shimmer 1.5s linear infinite; }
+.sk-line.short { width: 52%; }
+.sk-line.tall { height: 34px; margin-top: 20px; }
+.catalog-loading { right: 0; bottom: auto; top: 0; left: 0; z-index: 60; height: 3px; padding: 0; background: transparent; box-shadow: none; overflow: hidden; }
+.catalog-loading::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 40%; background: var(--gold); animation: load-bar 1.1s var(--ease) infinite; }
+.empty-note { padding: 38px 0 8px; color: #77746e; font-size: 14px; line-height: 1.7; text-align: left; max-width: 520px; }
+.hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+@media (max-width: 760px) {
+  .main-nav a::after { display: none; }
+  .main-nav.nav-open { animation: menu-in .3s var(--ease); }
+  .sk-block { min-height: 380px; }
+  .announce-bar + .site-header .main-nav { top: 65px; }
+}
+
+/* people who ask their phone for less motion get a calm, still site */
+@media (prefers-reduced-motion: reduce) {
+  .hero-image, .hero-content > *, .hero-kicker span, .hero-side-note, .ticker-track, .route-fade, .button-outline-light svg,
+  .whatsapp-order, .announce-bar, .product-main-image img, .skeleton .product-image-wrap, .sk-block, .sk-line, .main-nav.nav-open { animation: none !important; }
+  .catalog-loading::before { animation: none !important; width: 100%; }
+}

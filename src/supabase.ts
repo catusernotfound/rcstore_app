@@ -1,19 +1,14 @@
 import { createClient } from '@supabase/supabase-js'
 import { prepareImage } from './image'
-import type { Banner, Category, Enquiry, Product, ProductInput, StoreSettings } from './types'
+import { isSupabaseConfigured } from './publicApi'
+import type { Category, Product, ProductInput, StoreSettings } from './types'
 
+/** Admin-only database access. This file (and the big Supabase library) loads only on /admin. */
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 
-export const supabase = url && key ? createClient(url, key) : null
-export const isSupabaseConfigured = Boolean(supabase)
-
-export async function fetchProducts(): Promise<Product[]> {
-  if (!supabase) return []
-  const { data, error } = await supabase.from('products').select('*').eq('is_active', true).order('created_at', { ascending: false })
-  if (error) throw error
-  return data as Product[]
-}
+export const supabase = url && key ? createClient(url.trim(), key.trim()) : null
+export { isSupabaseConfigured }
 
 export async function saveProduct(product: ProductInput, id?: string): Promise<Product> {
   if (!supabase) throw new Error('Add your Supabase URL and anon key to enable product management.')
@@ -48,13 +43,6 @@ export async function updateProductFields(id: string, patch: Partial<ProductInpu
   if (error) throw error
 }
 
-export async function fetchCategories(): Promise<Category[]> {
-  if (!supabase) return []
-  const { data, error } = await supabase.from('categories').select('*').order('sort_order').order('name')
-  if (error) throw error
-  return data as Category[]
-}
-
 export async function addCategory(name: string, sortOrder: number): Promise<Category> {
   if (!supabase) throw new Error('Supabase is not configured.')
   const { data, error } = await supabase.from('categories').insert({ name, sort_order: sortOrder }).select().single()
@@ -75,40 +63,6 @@ export async function deleteCategory(id: string): Promise<void> {
   if (!supabase) throw new Error('Supabase is not configured.')
   const { error } = await supabase.from('categories').delete().eq('id', id)
   if (error) throw error
-}
-
-export async function fetchBanners(): Promise<Banner[]> {
-  if (!supabase) return []
-  const { data, error } = await supabase.from('banners').select('*').order('created_at', { ascending: false })
-  if (error) throw error
-  return data as Banner[]
-}
-
-export async function saveBanner(banner: Omit<Banner, 'id'>): Promise<Banner> {
-  if (!supabase) throw new Error('Supabase is not configured.')
-  const { data, error } = await supabase.from('banners').insert(banner).select().single()
-  if (error) throw error
-  return data as Banner
-}
-
-export async function fetchEnquiries(): Promise<Enquiry[]> {
-  if (!supabase) return []
-  const { data, error } = await supabase.from('enquiries').select('*').order('created_at', { ascending: false })
-  if (error) throw error
-  return data as Enquiry[]
-}
-
-export async function submitEnquiry(enquiry: Omit<Enquiry, 'id' | 'created_at'>): Promise<void> {
-  if (!supabase) throw new Error('Enquiry form is unavailable until Supabase is configured.')
-  const { error } = await supabase.from('enquiries').insert(enquiry)
-  if (error) throw error
-}
-
-export async function fetchSettings(): Promise<Partial<StoreSettings> | null> {
-  if (!supabase) return null
-  const { data, error } = await supabase.from('store_settings').select('*').eq('id', 1).maybeSingle()
-  if (error) throw error
-  return data as Partial<StoreSettings> | null
 }
 
 export async function saveSettings(settings: StoreSettings): Promise<void> {

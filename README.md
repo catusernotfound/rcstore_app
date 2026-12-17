@@ -75,3 +75,13 @@ Until the owner changes something, the site shows the original text. `VITE_WHATS
 5. The owner's dashboard is at `https://<your-site>/admin`.
 
 `vercel.json` is included for Vercel hosting. Vercel's free Hobby plan is restricted to non-commercial use, so a paid shop site there needs Vercel Pro. `public/_headers` (Cloudflare/Netlify) and `vercel.json` both tell search engines not to index `/admin`.
+
+## Phase 4 — Polish, motion and a more reliable dashboard
+
+**Run `supabase/schema.sql` once more** (safe to re-run). It adds size limits to the public enquiry form.
+
+- **Admin no longer loses your work.** Switching apps or tabs does not reload the dashboard, and every form is auto-saved as a draft on the device. If the phone unloads the browser (for example while the camera is open) the dashboard reopens the same form with everything typed so far. Drafts last 24 hours; Save or Cancel clears them.
+- **Animations:** staggered hero entrance and slow photo drift, a scrolling ticker, sections and product cards that rise into view, a second product photo on hover, shimmering loading placeholders and a gold loading bar, soft page transitions, button/link micro-interactions. Everything switches off automatically for people who set "reduce motion" on their phone.
+- **Faster:** the heavy database library now loads only for `/admin`; customers download about half as much code (≈74 KB gzipped).
+- **Fixes:** header menu links no longer reload the page; opening a product link directly shows a loading placeholder instead of "piece not found"; the fake "01 / 04" hero counter is gone; the TikTok section now shows the shop's own pieces and the real TikTok username; the enquiry form has a hidden spam trap, validates the phone number and no longer stays on "Message sent".
+- **Search/SEO:** every page has its own title and description, product pages include Google product data, the shop is described to Google as a local clothing store, `robots.txt` hides `/admin`, and there is a favicon.

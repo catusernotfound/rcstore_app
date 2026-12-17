@@ -161,3 +161,14 @@ create policy "Admins can manage store settings" on public.store_settings
 
 insert into public.store_settings (id) values (1) on conflict (id) do nothing;
 
+
+-- ---------------------------------------------------------------
+-- Phase 4: limit enquiry sizes so the public form cannot be used to flood the database (safe to re-run)
+-- ---------------------------------------------------------------
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'enquiries_size_check') then
+    alter table public.enquiries add constraint enquiries_size_check
+      check (char_length(name) between 1 and 100 and char_length(phone) between 5 and 30 and char_length(message) between 1 and 1000) not valid;
+  end if;
+end $$;

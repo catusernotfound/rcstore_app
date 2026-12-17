@@ -1,14 +1,18 @@
-import { Suspense, lazy, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, Suspense, lazy, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Menu,
   MessageCircle, Minus, Plus, Search, SlidersHorizontal, X,
 } from 'lucide-react'
 import { defaultCategories, demoProducts, editorialImages } from './data'
-import { fetchBanners, fetchCategories, fetchProducts, isSupabaseConfigured, submitEnquiry } from './supabase'
+import { fetchBanners, fetchCategories, fetchProducts, isSupabaseConfigured, submitEnquiry } from './publicApi'
 import type { Banner, Product } from './types'
 import { Lines, Logo, money, pickNewArrivals } from './shared'
 import { SettingsProvider, mapsUrl, tiktokUrl, useSettings } from './settings'
+import { useHeaderScroll, useScrollReveal } from './motion'
+import { usePageMeta, useStoreSchema } from './meta'
+
+const TICKER_ITEMS = ['GOOD STYLE, NO OCCASION NEEDED', 'CONSIDERED LAYERS · EVERYDAY ESSENTIALS', 'HAROONABAD, PAKISTAN']
 
 const Admin = lazy(() => import('./Admin'))
 
@@ -35,9 +39,9 @@ function Header() {
         <Logo />
         <nav className={`main-nav ${menuOpen ? 'nav-open' : ''}`} aria-label="Main navigation">
           <Link to="/collections" onClick={() => setMenuOpen(false)}>Shop all</Link>
-          <a href="/#new-arrivals" onClick={() => setMenuOpen(false)}>New arrivals</a>
-          <a href="/#collections" onClick={() => setMenuOpen(false)}>Collections</a>
-          <a href="/#our-store" onClick={() => setMenuOpen(false)}>Our store</a>
+          <Link to="/#new-arrivals" onClick={() => setMenuOpen(false)}>New arrivals</Link>
+          <Link to="/#collections" onClick={() => setMenuOpen(false)}>Collections</Link>
+          <Link to="/#our-store" onClick={() => setMenuOpen(false)}>Our store</Link>
         </nav>
         <div className="header-actions">
           <button className="icon-button" aria-label="Search products" onClick={() => setSearchOpen(!searchOpen)}>
@@ -82,9 +86,10 @@ function WhatsAppLink({ product, size, color, quantity = 1, children, className 
 function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
   const discount = product.compare_at_price ? Math.round((1 - product.price / product.compare_at_price) * 100) : 0
   return (
-    <article className="product-card" style={{ animationDelay: `${index * 55}ms` }}>
+    <article className="product-card" data-rv-i={index % 4}>
       <Link to={`/products/${product.slug}`} className="product-image-wrap" aria-label={`View ${product.name}`}>
-        <img src={product.images[0]} alt={product.name} loading="lazy" />
+        <img src={product.images[0]} alt={product.name} loading="lazy" decoding="async" />
+        {product.images[1] && <img className="product-alt-image" src={product.images[1]} alt="" aria-hidden="true" loading="lazy" decoding="async" />}
         {discount > 0 && <span className="sale-badge">−{discount}%</span>}
         {discount === 0 && product.is_new && product.stock > 0 && <span className="new-badge">New</span>}
         {product.stock === 0 && <span className="sold-badge">Sold out</span>}
@@ -97,6 +102,29 @@ function ProductCard({ product, index = 0 }: { product: Product; index?: number 
   )
 }
 
+function ProductSkeletons({ count = 4 }: { count?: number }) {
+  return (
+    <div className="product-grid" aria-hidden="true">
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className="product-card skeleton" data-rv-i={index}>
+          <div className="product-image-wrap" /><div className="sk-line" /><div className="sk-line short" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ProductPageSkeleton() {
+  return (
+    <main className="product-detail-page page-shell" aria-busy="true">
+      <div className="product-detail">
+        <div className="product-gallery"><div className="product-main-image sk-block" /></div>
+        <div className="product-detail-copy"><div className="sk-line short" /><div className="sk-line tall" /><div className="sk-line" /><div className="sk-line" /><div className="sk-line short" /></div>
+      </div>
+    </main>
+  )
+}
+
 function SectionHeading({ eyebrow, title, action, to = '/collections' }: { eyebrow: string; title: string; action?: string; to?: string }) {
   return (
     <div className="section-heading">
@@ -106,11 +134,15 @@ function SectionHeading({ eyebrow, title, action, to = '/collections' }: { eyebr
   )
 }
 
-function Home({ products, banners }: { products: Product[]; banners: Banner[] }) {
+function Home({ products, banners, loading }: { products: Product[]; banners: Banner[]; loading: boolean }) {
   const { settings } = useSettings()
+  usePageMeta('RC STORE — Elevated Everyday Style')
   const tiktok = tiktokUrl(settings.tiktok_handle)
   const arrivals = pickNewArrivals(products).slice(0, 4)
-  const tiktokImages = [editorialImages.jackets, editorialImages.winter, editorialImages.knitwear, editorialImages.accessories]
+  // Real pieces from the shop when they exist; stock editorial photos only as a fallback.
+  const stockImages = [editorialImages.jackets, editorialImages.winter, editorialImages.knitwear, editorialImages.accessories]
+  const shopImages = products.map((item) => item.images[0]).filter(Boolean).slice(0, 4)
+  const tiktokImages = isSupabaseConfigured ? [...shopImages, ...stockImages].slice(0, 4) : stockImages
   const featuredBanner = banners.find((banner) => banner.is_active)
   const bannerLink = featuredBanner?.link || '/collections?category=Winter%20Clothing'
   return (
@@ -129,17 +161,18 @@ function Home({ products, banners }: { products: Product[]; banners: Banner[] })
           </div>
         </div>
         <div className="hero-side-note">A considered wardrobe. Made for every day.</div>
-        <div className="hero-index">01 <span>/</span> 04</div>
       </section>
 
-      <div className="ticker"><span>GOOD STYLE, NO OCCASION NEEDED</span><i>✳</i><span>CONSIDERED LAYERS · EVERYDAY ESSENTIALS</span><i>✳</i><span>HAROONABAD, PAKISTAN</span><i>✳</i></div>
+      <div className="ticker" role="marquee" aria-label="RC STORE — good style, no occasion needed"><div className="ticker-track">{[0, 1].map((copy) => <div className="ticker-group" key={copy} aria-hidden={copy === 1}>{[...TICKER_ITEMS, ...TICKER_ITEMS].map((text, position) => <Fragment key={position}><span>{text}</span><i>✳</i></Fragment>)}</div>)}</div></div>
 
       <section className="section section-arrivals" id="new-arrivals">
         <div className="page-shell">
           <SectionHeading eyebrow="Just landed · 01" title="New arrivals" action="View all pieces" />
-          <div className="product-grid">
-            {arrivals.map((product, index) => <ProductCard key={product.id} product={product} index={index} />)}
-          </div>
+          {arrivals.length ? (
+            <div className="product-grid">
+              {arrivals.map((product, index) => <ProductCard key={product.id} product={product} index={index} />)}
+            </div>
+          ) : loading ? <ProductSkeletons /> : <p className="empty-note">New pieces are on their way. Message us on WhatsApp or follow us on TikTok to see what just landed.</p>}
           {!isSupabaseConfigured && <p className="preview-note">A first look at the collection. Product imagery shown is editorial placeholder photography.</p>}
         </div>
       </section>
@@ -183,9 +216,9 @@ function Home({ products, banners }: { products: Product[]; banners: Banner[] })
           <div className="social-intro"><p>Style previews from the RC wardrobe. Visit TikTok for our original videos and the latest looks.</p><a className="social-handle" href={tiktok} target="_blank" rel="noreferrer"><span className="tiktok-glyph">♪</span> @{settings.tiktok_handle} <ArrowUpRight size={15} /></a></div>
           <div className="social-grid">
             {tiktokImages.map((image, index) => (
-              <a key={image} className="social-tile" href={tiktok} target="_blank" rel="noreferrer" aria-label={`Explore RC STORE on TikTok · style preview ${index + 1}`}>
-                <img src={image} alt={`RC STORE style feature ${index + 1}`} loading="lazy" />
-                <span className="social-play">♪</span><span className="social-tile-label">STYLE PREVIEW · @RC.STORE68 <ArrowUpRight size={13} /></span>
+              <a key={image} className="social-tile" href={tiktok} target="_blank" rel="noreferrer" aria-label={`Explore RC STORE on TikTok · look ${index + 1}`}>
+                <img src={image} alt={`RC STORE look ${index + 1}`} loading="lazy" />
+                <span className="social-play">♪</span><span className="social-tile-label">FROM THE STORE · @{settings.tiktok_handle.toUpperCase()} <ArrowUpRight size={13} /></span>
               </a>
             ))}
           </div>
@@ -205,7 +238,7 @@ function Home({ products, banners }: { products: Product[]; banners: Banner[] })
   )
 }
 
-function Collections({ products, categoryNames }: { products: Product[]; categoryNames: string[] }) {
+function Collections({ products, categoryNames, loading }: { products: Product[]; categoryNames: string[]; loading: boolean }) {
   const [params, setParams] = useSearchParams()
   const [selectedCategory, setSelectedCategory] = useState(params.get('category') || 'All pieces')
   const [search, setSearch] = useState(params.get('search') || '')
@@ -217,6 +250,7 @@ function Collections({ products, categoryNames }: { products: Product[]; categor
     setSearch(params.get('search') || '')
   }, [params])
 
+  usePageMeta(selectedCategory === 'All pieces' ? 'Shop all pieces — RC STORE' : `${selectedCategory} — RC STORE`)
   const arrivalIds = useMemo(() => new Set(pickNewArrivals(products).map((item) => item.id)), [products])
 
   const shown = useMemo(() => {
@@ -252,13 +286,13 @@ function Collections({ products, categoryNames }: { products: Product[]; categor
       </div>
       <section className="page-shell catalog-results">
         <div className="results-caption"><span>{shown.length} {shown.length === 1 ? 'piece' : 'pieces'} to explore</span>{!isSupabaseConfigured && <span className="results-note">Sample catalogue · product imagery is placeholder photography</span>}</div>
-        {shown.length ? <div className="product-grid catalog-grid">{shown.map((product, index) => <ProductCard key={product.id} product={product} index={index} />)}</div> : <div className="empty-state"><p className="eyebrow">Nothing here just yet</p><h2>Try another search.</h2><button className="underlined-link" onClick={() => { setSearch(''); chooseCategory('All pieces') }}>Clear filters <ArrowRight size={15} /></button></div>}
+        {loading && products.length === 0 ? <ProductSkeletons count={8} /> : shown.length ? <div className="product-grid catalog-grid">{shown.map((product, index) => <ProductCard key={product.id} product={product} index={index} />)}</div> : <div className="empty-state"><p className="eyebrow">Nothing here just yet</p><h2>Try another search.</h2><button className="underlined-link" onClick={() => { setSearch(''); chooseCategory('All pieces') }}>Clear filters <ArrowRight size={15} /></button></div>}
       </section>
     </main>
   )
 }
 
-function ProductDetail({ products }: { products: Product[] }) {
+function ProductDetail({ products, loading }: { products: Product[]; loading: boolean }) {
   const { slug } = useParams()
   const product = products.find((item) => item.slug === slug)
   const [selectedImage, setSelectedImage] = useState(0)
@@ -271,6 +305,15 @@ function ProductDetail({ products }: { products: Product[] }) {
     setColor('')
     setQuantity(1)
   }, [slug])
+  usePageMeta(
+    product ? `${product.name} — RC STORE` : 'RC STORE',
+    product ? `${product.name} · ${money(product.price)}. ${product.description}`.slice(0, 158) : undefined,
+    product ? {
+      '@context': 'https://schema.org', '@type': 'Product', name: product.name, image: product.images, description: product.description,
+      offers: { '@type': 'Offer', priceCurrency: 'PKR', price: product.price, availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: typeof window === 'undefined' ? undefined : window.location.href },
+    } : null,
+  )
+  if (!product && loading) return <ProductPageSkeleton />
   if (!product) return <main className="empty-state product-not-found"><p className="eyebrow">Piece not found</p><h1>It may have moved on.</h1><Link className="button button-dark" to="/collections">Explore the collection <ArrowRight size={15} /></Link></main>
   const related = products.filter((item) => item.category === product.category && item.id !== product.id).slice(0, 4)
   const pictures = product.images.length ? product.images : [editorialImages.hero]
@@ -280,7 +323,7 @@ function ProductDetail({ products }: { products: Product[] }) {
       <Link to="/collections" className="back-link"><ArrowLeft size={15} /> Back to the collection</Link>
       <div className="product-detail">
         <div className="product-gallery">
-          <div className="product-main-image"><img src={pictures[selectedImage] || pictures[0]} alt={product.name} /></div>
+          <div className="product-main-image"><img key={pictures[selectedImage] || pictures[0]} src={pictures[selectedImage] || pictures[0]} alt={product.name} /></div>
           {pictures.length > 1 && <div className="product-thumbnails">{pictures.map((image, index) => <button key={image + index} className={selectedImage === index ? 'selected' : ''} onClick={() => setSelectedImage(index)} aria-label={`View product image ${index + 1}`}><img src={image} alt="" /></button>)}</div>}
         </div>
         <div className="product-detail-copy">
@@ -310,10 +353,14 @@ function ContactForm() {
   const [phone, setPhone] = useState('')
   const [message, setMessage] = useState('')
   const [sent, setSent] = useState(false)
+  const [trap, setTrap] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
+  useEffect(() => { if (sent && (name || phone || message)) setSent(false) }, [name, phone, message, sent])
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (trap) { setSent(true); return } // hidden field filled in = a bot; pretend it worked
+    if (phone.replace(/\D/g, '').length < 7) { setError('Please enter a phone number we can reach you on.'); return }
     setSending(true); setError('')
     try {
       await submitEnquiry({ name: name.trim(), phone: phone.trim(), message: message.trim() })
@@ -321,7 +368,7 @@ function ContactForm() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'We could not send your message.') }
     finally { setSending(false) }
   }
-  return <form className="footer-contact-form" onSubmit={submit}><label className="sr-only" htmlFor="enquiry-name">Your name</label><input id="enquiry-name" required value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" /><label className="sr-only" htmlFor="enquiry-phone">Phone number</label><input id="enquiry-phone" required type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="Phone / WhatsApp" /><label className="sr-only" htmlFor="enquiry-message">Your message</label><textarea id="enquiry-message" required value={message} onChange={(event) => setMessage(event.target.value)} placeholder="How can we help?" rows={2} /><button className="button button-gold" disabled={sending}>{sending ? 'Sending…' : sent ? 'Message sent' : 'Send a note'} <ArrowRight size={14} /></button>{error && <span className="footer-form-error" role="alert">{error}</span>}{sent && <span className="footer-form-success" role="status">Thanks — we’ll be in touch.</span>}</form>
+  return <form className="footer-contact-form" onSubmit={submit}><input className="hp-field" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={trap} onChange={(event) => setTrap(event.target.value)} /><label className="sr-only" htmlFor="enquiry-name">Your name</label><input id="enquiry-name" required value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" /><label className="sr-only" htmlFor="enquiry-phone">Phone number</label><input id="enquiry-phone" required type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="Phone / WhatsApp" /><label className="sr-only" htmlFor="enquiry-message">Your message</label><textarea id="enquiry-message" required value={message} onChange={(event) => setMessage(event.target.value)} placeholder="How can we help?" rows={2} /><button className="button button-gold" disabled={sending}>{sending ? 'Sending…' : sent ? 'Message sent' : 'Send a note'} <ArrowRight size={14} /></button>{error && <span className="footer-form-error" role="alert">{error}</span>}{sent && <span className="footer-form-success" role="status">Thanks — we’ll be in touch.</span>}</form>
 }
 
 function Footer() {
@@ -358,25 +405,34 @@ function App() {
 }
 
 function AppShell({ products, banners, categoryNames, loading, loadError }: { products: Product[]; banners: Banner[]; categoryNames: string[]; loading: boolean; loadError: string }) {
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
   const { settings } = useSettings()
+  useScrollReveal()
+  useHeaderScroll()
+  useStoreSchema(settings)
 
   useEffect(() => {
+    if (hash) {
+      const timer = window.setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 90)
+      return () => window.clearTimeout(timer)
+    }
     window.scrollTo({ top: 0, behavior: 'instant' })
-  }, [pathname])
+  }, [pathname, hash])
 
   return <>
     {settings.announcement && <div className="announce-bar" role="status">{settings.announcement}</div>}
     <Header />
     {loadError && <div className="store-alert" role="alert">We couldn't load the live catalogue: {loadError}</div>}
+    <div className="route-fade" key={pathname}>
     <Routes>
-      <Route path="/" element={<Home products={products} banners={banners} />} />
-      <Route path="/collections" element={<Collections products={products} categoryNames={categoryNames} />} />
-      <Route path="/products/:slug" element={<ProductDetail products={products} />} />
+      <Route path="/" element={<Home products={products} banners={banners} loading={loading} />} />
+      <Route path="/collections" element={<Collections products={products} categoryNames={categoryNames} loading={loading} />} />
+      <Route path="/products/:slug" element={<ProductDetail products={products} loading={loading} />} />
       <Route path="/admin" element={<Suspense fallback={<main className="admin-setup"><p>Loading dashboard…</p></main>}><Admin /></Suspense>} />
       <Route path="*" element={<main className="empty-state"><p className="eyebrow">A quiet corner</p><h1>Page not found.</h1><Link to="/" className="button button-dark">Back to RC STORE</Link></main>} />
     </Routes>
-    {loading && <div className="catalog-loading">Gathering the collection…</div>}
+    </div>
+    {loading && <div className="catalog-loading" role="status"><span className="sr-only">Gathering the collection…</span></div>}
     <Footer />
   </>
 }
