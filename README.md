@@ -85,3 +85,5 @@ Until the owner changes something, the site shows the original text. `VITE_WHATS
 - **Faster:** the heavy database library now loads only for `/admin`; customers download about half as much code (≈74 KB gzipped).
 - **Fixes:** header menu links no longer reload the page; opening a product link directly shows a loading placeholder instead of "piece not found"; the fake "01 / 04" hero counter is gone; the TikTok section now shows the shop's own pieces and the real TikTok username; the enquiry form has a hidden spam trap, validates the phone number and no longer stays on "Message sent".
 - **Search/SEO:** every page has its own title and description, product pages include Google product data, the shop is described to Google as a local clothing store, `robots.txt` hides `/admin`, and there is a favicon.
+
+- **WhatsApp orders include the product link.** The message the customer sends now ends with a link to the exact piece, so the owner can open it straight from the chat.

@@ -78,6 +78,8 @@ function WhatsAppLink({ product, size, color, quantity = 1, children, className 
     ...(size ? [`Size: ${size}`] : []),
     ...(color ? [`Colour: ${color}`] : []),
     `Quantity: ${quantity}`,
+    '',
+    `${window.location.origin}/products/${product.slug}`,
   ].join('\n')
   const href = `https://wa.me/${settings.whatsapp_number}?text=${encodeURIComponent(message)}`
   return <a className={className} href={disabled ? undefined : href} aria-disabled={disabled} target="_blank" rel="noreferrer"><MessageCircle size={17} />{children}</a>
